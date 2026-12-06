@@ -157,18 +157,16 @@
       for (var j = 0; j < e.w.length; j++) if (letters[e.w[j]]) return true;
       return false;
     });
-    cands = shuffle(cands, Math.random).slice(0, 60);
-    var best = null;
+    cands = shuffle(cands, Math.random);
     for (var c = 0; c < cands.length; c++) {
       var pls = findPlacements(g, cands[c].w, g.words.length > 0);
       if (!pls.length) continue;
-      pls.sort(function (a, b) { return b.score - a.score; });
-      if (!best || pls[0].score > best.score) best = { entry: cands[c], p: pls[0] };
+      var p = pickPlacement(pls);
+      placeWord(g, cands[c], p.r, p.c, p.dir, p.cross, 'bank');
+      used.add(cands[c].w);
+      return true;
     }
-    if (!best) return false;
-    placeWord(g, best.entry, best.p.r, best.p.c, best.p.dir, best.p.cross, 'bank');
-    used.add(best.entry.w);
-    return true;
+    return false;
   }
 
   /* 격자와 떨어지지 않게 놓되, 어쩔 수 없으면 빈 자리에 따로 놓습니다(작은 퍼즐 구역). */
@@ -205,7 +203,7 @@
     var pending = users.slice();
 
     // 온유 단어가 모두 들어갈 때까지: 바로 놓기 → 안 되면 다리 단어 놓고 다시 → 그래도 안 되면 빈 자리
-    for (var round = 0; round < 4 && pending.length; round++) {
+    for (var round = 0; round < 8 && pending.length; round++) {
       var placedThisRound = 0;
       var next = [];
       for (var u = 0; u < pending.length; u++) {
