@@ -148,54 +148,86 @@
     return top[0];
   }
 
-  /* 한 번 시도: 온유 단어 먼저 → 보물창고로 채우기 */
+  /* 온유 단어가 보물창고 단어와 글자를 하나도 안 나누면, 다리 역할 단어를 먼저 놓아 봅니다. */
+  function placeBridge(g, userWord, bankEntries, used) {
+    var letters = {};
+    for (var i = 0; i < userWord.length; i++) letters[userWord[i]] = 1;
+    var cands = bankEntries.filter(function (e) {
+      if (used.has(e.w)) return false;
+      for (var j = 0; j < e.w.length; j++) if (letters[e.w[j]]) return true;
+      return false;
+    });
+    cands = shuffle(cands, Math.random).slice(0, 60);
+    var best = null;
+    for (var c = 0; c < cands.length; c++) {
+      var pls = findPlacements(g, cands[c].w, g.words.length > 0);
+      if (!pls.length) continue;
+      pls.sort(function (a, b) { return b.score - a.score; });
+      if (!best || pls[0].score > best.score) best = { entry: cands[c], p: pls[0] };
+    }
+    if (!best) return false;
+    placeWord(g, best.entry, best.p.r, best.p.c, best.p.dir, best.p.cross, 'bank');
+    used.add(best.entry.w);
+    return true;
+  }
+
+  /* 한 번 시도: 온유 단어 먼저(필요하면 다리 단어) → 보물창고로 채우기 */
   function attempt(userEntries, bankEntries, target) {
     var g = newGrid();
     var used = new Set();
     var userMiss = 0;
 
     var users = userEntries.slice().sort(function (a, b) { return b.w.length - a.w.length; });
-    var retry = [];
-    users.forEach(function (e) {
-      if (used.has(e.w)) return;
-      var pls = findPlacements(g, e.w, g.words.length > 0);
-      if (!pls.length) { retry.push(e); return; }
-      var p = pickPlacement(pls);
-      placeWord(g, e, p.r, p.c, p.dir, p.cross, 'user');
-      used.add(e.w);
-    });
-    retry.forEach(function (e) {
-      if (used.has(e.w)) return;
-      var pls = findPlacements(g, e.w, g.words.length > 0);
-      if (!pls.length) { userMiss++; return; }
-      var p = pickPlacement(pls);
-      placeWord(g, e, p.r, p.c, p.dir, p.cross, 'user');
-      used.add(e.w);
-    });
+    var pending = users.slice();
 
-    var deck = shuffle(bankEntries.filter(function (e) {
-      return !used.has(e.w);
-    }), Math.random);
-
-    var miss = 0;
-    for (var i = 0; i < deck.length; i++) {
-      if (g.words.length >= target) break;
-      var e = deck[i];
-      if (used.has(e.w)) continue;
-      var pls = findPlacements(g, e.w, true);
-      if (!pls.length) {
-        miss++;
-        if (miss > 90) break;
-        continue;
+    // 온유 단어가 모두 들어갈 때까지: 바로 놓기 → 안 되면 다리 단어 놓고 다시
+    for (var round = 0; round < 6 && pending.length; round++) {
+      var placedThisRound = 0;
+      var next = [];
+      for (var u = 0; u < pending.length; u++) {
+        var e = pending[u];
+        if (used.has(e.w)) continue;
+        var pls = findPlacements(g, e.w, g.words.length > 0);
+        if (pls.length) {
+          var p = pickPlacement(pls);
+          placeWord(g, e, p.r, p.c, p.dir, p.cross, 'user');
+          used.add(e.w);
+          placedThisRound++;
+        } else {
+          next.push(e);
+        }
       }
-      miss = 0;
-      var p = pickPlacement(pls);
-      placeWord(g, e, p.r, p.c, p.dir, p.cross, 'bank');
-      used.add(e.w);
+      pending = next;
+      if (!pending.length) break;
+      var bridged = 0;
+      for (var b = 0; b < pending.length; b++) {
+        if (g.words.length >= target + 4) break;
+        if (placeBridge(g, pending[b].w, bankEntries, used)) bridged++;
+      }
+      if (!placedThisRound && !bridged) break;
+    }
+    userMiss = pending.length;
+
+    // 보물창고로 목표 개수까지 (여러 바퀴)
+    for (var pass = 0; pass < 4 && g.words.length < target; pass++) {
+      var deck = shuffle(bankEntries, Math.random);
+      var placedInPass = 0;
+      for (var i = 0; i < deck.length; i++) {
+        if (g.words.length >= target) break;
+        var be = deck[i];
+        if (used.has(be.w)) continue;
+        var bpls = findPlacements(g, be.w, true);
+        if (!bpls.length) continue;
+        var bp = pickPlacement(bpls);
+        placeWord(g, be, bp.r, bp.c, bp.dir, bp.cross, 'bank');
+        used.add(be.w);
+        placedInPass++;
+      }
+      if (!placedInPass) break;
     }
 
     var area = (g.maxR - g.minR + 1) * (g.maxC - g.minC + 1);
-    var score = g.words.length * 1000 - area * 5 - userMiss * 5000;
+    var score = g.words.length * 1000 - area * 5 - userMiss * 8000;
     return { grid: g, score: score, userMiss: userMiss, area: area };
   }
 
