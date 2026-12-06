@@ -199,6 +199,10 @@
       flashSetup('주제를 하나 이상 골라 주세요!');
       return;
     }
+    if (state.puzzle && state.letters.size > 0 && !state.showAnswers) {
+      var ok = window.confirm('새 퍼즐을 만들면 지금 풀던 퍼즐이 사라져요. 계속 만들까요?');
+      if (!ok) return;
+    }
     els.makeBtn.disabled = true;
     var label = els.makeBtn.textContent;
     els.makeBtn.textContent = '🧩 만드는 중...';
