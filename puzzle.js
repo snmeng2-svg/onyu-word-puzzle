@@ -171,17 +171,41 @@
     return true;
   }
 
+  /* 격자와 떨어지지 않게 놓되, 어쩔 수 없으면 빈 자리에 따로 놓습니다(작은 퍼즐 구역). */
+  function findFreeSpot(g, word) {
+    if (g.words.length === 0) return { r: 0, c: 0, dir: ACROSS, cross: 0 };
+    var spots = [
+      { r: g.maxR + 2, c: g.minC, dir: ACROSS },
+      { r: g.minR, c: g.maxC + 2, dir: DOWN },
+      { r: g.maxR + 2, c: g.minC, dir: DOWN },
+      { r: g.minR, c: g.maxC + 2, dir: ACROSS },
+      { r: g.minR - 2, c: g.minC, dir: ACROSS },
+      { r: g.minR, c: g.minC - 2, dir: DOWN }
+    ];
+    for (var i = 0; i < spots.length; i++) {
+      for (var off = 0; off < 6; off++) {
+        var r = spots[i].r, c = spots[i].c;
+        if (spots[i].dir === ACROSS) c += off; else r += off;
+        if (canPlace(g, word, r, c, spots[i].dir, false) >= 0) {
+          return { r: r, c: c, dir: spots[i].dir, cross: 0 };
+        }
+      }
+    }
+    return null;
+  }
+
   /* 한 번 시도: 온유 단어 먼저(필요하면 다리 단어) → 보물창고로 채우기 */
   function attempt(userEntries, bankEntries, target) {
     var g = newGrid();
     var used = new Set();
     var userMiss = 0;
+    var clusters = 0;
 
     var users = userEntries.slice().sort(function (a, b) { return b.w.length - a.w.length; });
     var pending = users.slice();
 
-    // 온유 단어가 모두 들어갈 때까지: 바로 놓기 → 안 되면 다리 단어 놓고 다시
-    for (var round = 0; round < 6 && pending.length; round++) {
+    // 온유 단어가 모두 들어갈 때까지: 바로 놓기 → 안 되면 다리 단어 놓고 다시 → 그래도 안 되면 빈 자리
+    for (var round = 0; round < 4 && pending.length; round++) {
       var placedThisRound = 0;
       var next = [];
       for (var u = 0; u < pending.length; u++) {
@@ -201,12 +225,25 @@
       if (!pending.length) break;
       var bridged = 0;
       for (var b = 0; b < pending.length; b++) {
-        if (g.words.length >= target + 4) break;
         if (placeBridge(g, pending[b].w, bankEntries, used)) bridged++;
       }
       if (!placedThisRound && !bridged) break;
     }
-    userMiss = pending.length;
+
+    // 끝까지 못 이은 온유 단어는 따로 놓아서라도 꼭 넣습니다.
+    pending.forEach(function (e) {
+      if (used.has(e.w)) return;
+      var spot = findFreeSpot(g, e.w);
+      if (!spot) { userMiss++; return; }
+      placeWord(g, e, spot.r, spot.c, spot.dir, 0, 'user');
+      used.add(e.w);
+      clusters++;
+    });
+    // 교차 없이 놓인 단어 수 = 퍼즐 구역 개수 - 1
+    g.words.forEach(function (w) { if (w.cross === 0) clusters = Math.max(clusters, 1); });
+    var detached = g.words.filter(function (w) { return w.cross === 0; }).length;
+
+    userMiss = pending.filter(function (e) { return !used.has(e.w); }).length;
 
     // 보물창고로 목표 개수까지 (여러 바퀴)
     for (var pass = 0; pass < 4 && g.words.length < target; pass++) {
@@ -227,8 +264,8 @@
     }
 
     var area = (g.maxR - g.minR + 1) * (g.maxC - g.minC + 1);
-    var score = g.words.length * 1000 - area * 5 - userMiss * 8000;
-    return { grid: g, score: score, userMiss: userMiss, area: area };
+    var score = g.words.length * 1000 - area * 5 - userMiss * 8000 - detached * 1200;
+    return { grid: g, score: score, userMiss: userMiss, area: area, detached: detached };
   }
 
   /* 좌표를 0부터 시작하도록 옮기고 번호를 붙입니다. */
@@ -374,11 +411,12 @@
         }
       }
     });
-    // 모든 단어가 교차로 이어져 있는지 (첫 단어 제외)
+    // 모든 단어가 교차로 이어져 있는지 (첫 단어·따로 놓인 단어 제외)
+    var detached = 0;
     puzzle.words.forEach(function (w, i) {
-      if (i === 0) return;
-      if (w.cross < 1) problems.push('교차 없음: ' + w.w);
+      if (w.cross < 1) detached++;
     });
+    puzzle.detached = detached;
     // 같은 단어 중복
     var seen = {};
     puzzle.words.forEach(function (w) {
