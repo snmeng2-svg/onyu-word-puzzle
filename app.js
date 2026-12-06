@@ -686,12 +686,14 @@
 
   /* ===================== 저장/복원 ===================== */
   var saveTimer = null;
+  var shuttingDown = false;
   function saveSoon() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(save, 400);
   }
 
   function save() {
+    if (shuttingDown) return;
     try {
       if (!state.puzzle) {
         localStorage.setItem(LS_KEY, JSON.stringify({
@@ -908,7 +910,9 @@
     if (resetBtn) {
       resetBtn.addEventListener('click', function () {
         if (!window.confirm('이 기기에 저장된 퍼즐과 단어를 지우고 처음부터 시작할까요?')) return;
+        shuttingDown = true;
         try { localStorage.removeItem(LS_KEY); } catch (e) {}
+        clearTimeout(saveTimer);
         location.reload();
       });
     }
