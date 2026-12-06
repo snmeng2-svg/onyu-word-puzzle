@@ -148,7 +148,20 @@
     return top[0];
   }
 
-  /* 온유 단어가 보물창고 단어와 글자를 하나도 안 나누면, 다리 역할 단어를 먼저 놓아 봅니다. */
+  function cloneGrid(g) {
+    var c = {
+      map: new Map(g.map),
+      dirs: new Map(g.dirs),
+      byLetter: new Map(),
+      words: g.words.slice(),
+      minR: g.minR, maxR: g.maxR, minC: g.minC, maxC: g.maxC
+    };
+    g.byLetter.forEach(function (v, key) { c.byLetter.set(key, v.slice()); });
+    return c;
+  }
+
+  /* 온유 단어가 보물창고 단어와 글자를 하나도 안 나누면, 다리 역할 단어를 먼저 놓아 봅니다.
+     놓은 뒤 정말 온유 단어가 이어지는지 미리 확인하고 고릅니다. */
   function placeBridge(g, userWord, bankEntries, used) {
     var letters = {};
     for (var i = 0; i < userWord.length; i++) letters[userWord[i]] = 1;
@@ -157,14 +170,20 @@
       for (var j = 0; j < e.w.length; j++) if (letters[e.w[j]]) return true;
       return false;
     });
-    cands = shuffle(cands, Math.random);
+    cands = shuffle(cands, Math.random).slice(0, 44);
     for (var c = 0; c < cands.length; c++) {
       var pls = findPlacements(g, cands[c].w, g.words.length > 0);
       if (!pls.length) continue;
-      var p = pickPlacement(pls);
-      placeWord(g, cands[c], p.r, p.c, p.dir, p.cross, 'bank');
-      used.add(cands[c].w);
-      return true;
+      pls.sort(function (a, b) { return b.score - a.score; });
+      for (var t = 0; t < Math.min(3, pls.length); t++) {
+        var p = pls[t];
+        var test = cloneGrid(g);
+        placeWord(test, cands[c], p.r, p.c, p.dir, p.cross, 'bank');
+        if (!findPlacements(test, userWord, true).length) continue;
+        placeWord(g, cands[c], p.r, p.c, p.dir, p.cross, 'bank');
+        used.add(cands[c].w);
+        return true;
+      }
     }
     return false;
   }
