@@ -904,6 +904,15 @@
     });
     els.makeBtn.addEventListener('click', makePuzzle);
 
+    var resetBtn = $('#resetAll');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', function () {
+        if (!window.confirm('이 기기에 저장된 퍼즐과 단어를 지우고 처음부터 시작할까요?')) return;
+        try { localStorage.removeItem(LS_KEY); } catch (e) {}
+        location.reload();
+      });
+    }
+
     els.grid.addEventListener('click', function (e) {
       var el = e.target.closest ? e.target.closest('.cell') : null;
       if (!el) return;
