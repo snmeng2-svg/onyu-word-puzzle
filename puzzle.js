@@ -262,9 +262,14 @@
 
     userMiss = pending.filter(function (e) { return !used.has(e.w); }).length;
 
-    // 보물창고로 목표 개수까지 (여러 바퀴)
+    // 보물창고로 목표 개수까지 (여러 바퀴) — 긴 단어를 먼저 놓아 격자를 촻촻하게
     for (var pass = 0; pass < 4 && g.words.length < target; pass++) {
       var deck = shuffle(bankEntries, Math.random);
+      deck.sort(function (a, b) {
+        var la = a.w.length >= 4 ? 0 : 1;
+        var lb = b.w.length >= 4 ? 0 : 1;
+        return la - lb;
+      });
       var placedInPass = 0;
       for (var i = 0; i < deck.length; i++) {
         if (g.words.length >= target) break;
