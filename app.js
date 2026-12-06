@@ -705,6 +705,7 @@
         puzzle: state.puzzle,
         letters: Array.from(state.letters.entries()),
         revealed: Array.from(state.revealed),
+        activeId: state.activeId,
         settings: { cats: Array.from(selectedCats), size: targetSize, words: userWords }
       }));
     } catch (e) { /* 저장 공간 없음 등은 무시 */ }
@@ -743,6 +744,9 @@
           if (pair && pair[0]) state.letters.set(pair[0], pair[1]);
         });
         state.revealed = new Set(data.revealed || []);
+        if (data.activeId != null && state.wordMap.has(data.activeId)) {
+          setActive(data.activeId, null, false);
+        }
         paint();
         updateProgress();
         els.setupBox.open = false;
