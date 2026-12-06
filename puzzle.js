@@ -191,7 +191,7 @@
   /* 격자와 떨어지지 않게 놓되, 어쩔 수 없으면 빈 자리에 따로 놓습니다(작은 퍼즐 구역). */
   function findFreeSpot(g, word) {
     if (g.words.length === 0) return { r: 0, c: 0, dir: ACROSS, cross: 0 };
-    var spots = [
+    var bases = [
       { r: g.maxR + 2, c: g.minC, dir: ACROSS },
       { r: g.minR, c: g.maxC + 2, dir: DOWN },
       { r: g.maxR + 2, c: g.minC, dir: DOWN },
@@ -199,16 +199,24 @@
       { r: g.minR - 2, c: g.minC, dir: ACROSS },
       { r: g.minR, c: g.minC - 2, dir: DOWN }
     ];
-    for (var i = 0; i < spots.length; i++) {
-      for (var off = 0; off < 6; off++) {
-        var r = spots[i].r, c = spots[i].c;
-        if (spots[i].dir === ACROSS) c += off; else r += off;
-        if (canPlace(g, word, r, c, spots[i].dir, false) >= 0) {
-          return { r: r, c: c, dir: spots[i].dir, cross: 0 };
+    var best = null, bestArea = Infinity;
+    for (var i = 0; i < bases.length; i++) {
+      for (var off = 0; off < 8; off++) {
+        var r = bases[i].r, c = bases[i].c;
+        if (bases[i].dir === ACROSS) c += off; else r += off;
+        if (canPlace(g, word, r, c, bases[i].dir, false) < 0) continue;
+        var dr = bases[i].dir === ACROSS ? 0 : 1;
+        var dc = bases[i].dir === ACROSS ? 1 : 0;
+        var nr0 = Math.min(g.minR, r), nr1 = Math.max(g.maxR, r + dr * (word.length - 1));
+        var nc0 = Math.min(g.minC, c), nc1 = Math.max(g.maxC, c + dc * (word.length - 1));
+        var area = (nr1 - nr0 + 1) * (nc1 - nc0 + 1);
+        if (area < bestArea) {
+          bestArea = area;
+          best = { r: r, c: c, dir: bases[i].dir, cross: 0 };
         }
       }
     }
-    return null;
+    return best;
   }
 
   /* 한 번 시도: 온유 단어 먼저(필요하면 다리 단어) → 보물창고로 채우기 */
