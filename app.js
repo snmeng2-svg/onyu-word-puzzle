@@ -908,10 +908,23 @@
       if (!cell) return;
       var ids = cell.words || [];
       var id = ids[0];
-      if (ids.length > 1) {
+      var tapKey = k(r, c);
+      var sameCell = state.lastTap === tapKey;
+      state.lastTap = tapKey;
+
+      if (ids.indexOf(state.activeId) >= 0) {
+        // 지금 쓰고 있는 단어의 칸을 눌렀으면 그 자리로 커서만 옮김
+        // 같은 칸을 한 번 더 누르면 가로/세로를 바꿉니다.
+        if (sameCell && ids.length > 1) {
+          id = ids[(ids.indexOf(state.activeId) + 1) % ids.length];
+        } else {
+          id = state.activeId;
+        }
+      } else if (ids.length > 1) {
         var cur = ids.indexOf(state.activeId);
         id = cur >= 0 ? ids[(cur + 1) % ids.length] : ids[0];
       }
+
       var w = state.wordMap.get(id);
       if (!w) return;
       var idx = 0;
@@ -936,6 +949,10 @@
     els.typeField.addEventListener('input', function (e) {
       if (state.composing || e.isComposing) return;
       applyField();
+    });
+    els.typeField.addEventListener('blur', function () {
+      // iOS 사파리에서 마지막 음절이 조합 중인 채로 포커스가 빠질 때를 대비
+      if (!state.composing) applyField();
     });
     els.typeField.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
