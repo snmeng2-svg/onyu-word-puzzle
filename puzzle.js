@@ -1,0 +1,363 @@
+/* 낱말퍼즐 생성 엔진 (교차 배치 + 번호 매기기)
+   - 표준 낱말퍼즐 규칙: 단어 앞뒤 칸은 비움, 같은 방향 겹침 금지, 평행 인접 금지
+   - 온유가 낸 단어를 최우선 배치하고, 보물창고 단어로 목표 개수까지 채웁니다. */
+(function (root) {
+  'use strict';
+
+  var ACROSS = 'A', DOWN = 'D';
+
+  function key(r, c) { return r + ',' + c; }
+
+  function shuffle(arr, rand) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(rand() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+
+  function makeRand(seed) {
+    var s = (seed == null ? Math.floor(Math.random() * 1e9) : seed) >>> 0;
+    return function () {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+  }
+
+  function newGrid() {
+    return {
+      map: new Map(),        // "r,c" -> 글자
+      dirs: new Map(),       // "r,c" -> 사용된 방향 비트 (1=가로, 2=세로)
+      byLetter: new Map(),   // 글자 -> [[r,c], ...]
+      words: [],
+      minR: 0, maxR: 0, minC: 0, maxC: 0
+    };
+  }
+
+  /* 놓을 수 있으면 교차 개수(0 이상)를, 아니면 -1 을 돌려줍니다. */
+  function canPlace(g, word, r, c, dir, requireCross) {
+    var dr = dir === ACROSS ? 0 : 1;
+    var dc = dir === ACROSS ? 1 : 0;
+    var bit = dir === ACROSS ? 1 : 2;
+    var len = word.length;
+
+    // 단어 앞뒤 칸은 반드시 비어 있어야 합니다.
+    if (g.map.has(key(r - dr, c - dc))) return -1;
+    if (g.map.has(key(r + dr * len, c + dc * len))) return -1;
+
+    var cross = 0;
+    for (var i = 0; i < len; i++) {
+      var rr = r + dr * i, cc = c + dc * i, k = key(rr, cc);
+      var ex = g.map.get(k);
+      if (ex !== undefined) {
+        if (ex !== word[i]) return -1;             // 글자가 다르면 안 됨
+        if ((g.dirs.get(k) || 0) & bit) return -1; // 같은 방향으로 겹치면 안 됨
+        cross++;
+      } else {
+        // 새로 채우는 칸은 옆(수직 방향)이 비어 있어야 함 → 평행 인접 방지
+        var pr = dir === ACROSS ? 1 : 0;
+        var pc = dir === ACROSS ? 0 : 1;
+        if (g.map.has(key(rr + pr, cc + pc))) return -1;
+        if (g.map.has(key(rr - pr, cc - pc))) return -1;
+      }
+    }
+    if (requireCross && cross === 0) return -1;
+    return cross;
+  }
+
+  function placeWord(g, entry, r, c, dir, cross, source) {
+    var dr = dir === ACROSS ? 0 : 1;
+    var dc = dir === ACROSS ? 1 : 0;
+    var bit = dir === ACROSS ? 1 : 2;
+    var word = entry.w;
+    for (var i = 0; i < word.length; i++) {
+      var rr = r + dr * i, cc = c + dc * i, k = key(rr, cc);
+      var isNew = !g.map.has(k);
+      g.map.set(k, word[i]);
+      g.dirs.set(k, (g.dirs.get(k) || 0) | bit);
+      if (isNew) {
+        var arr = g.byLetter.get(word[i]);
+        if (!arr) { arr = []; g.byLetter.set(word[i], arr); }
+        arr.push([rr, cc]);
+        if (rr < g.minR) g.minR = rr;
+        if (rr > g.maxR) g.maxR = rr;
+        if (cc < g.minC) g.minC = cc;
+        if (cc > g.maxC) g.maxC = cc;
+      }
+    }
+    g.words.push({
+      w: word, h: entry.h, cat: entry.c,
+      r: r, c: c, dir: dir, cross: cross, source: source
+    });
+  }
+
+  function scorePos(g, word, r, c, dir, cross) {
+    var dr = dir === ACROSS ? 0 : 1;
+    var dc = dir === ACROSS ? 1 : 0;
+    var len = word.length;
+    var nr0 = Math.min(g.minR, r), nr1 = Math.max(g.maxR, r + dr * (len - 1));
+    var nc0 = Math.min(g.minC, c), nc1 = Math.max(g.maxC, c + dc * (len - 1));
+    var newArea = (nr1 - nr0 + 1) * (nc1 - nc0 + 1);
+    var oldArea = (g.maxR - g.minR + 1) * (g.maxC - g.minC + 1);
+    var growth = Math.max(0, newArea - oldArea);
+    var w = nc1 - nc0 + 1, h = nr1 - nr0 + 1;
+    return cross * 14 - growth * 2.2 - Math.abs(w - h) * 0.8 - len * 0.7 + Math.random() * 2;
+  }
+
+  function findPlacements(g, word, requireCross) {
+    var out = [];
+    if (g.words.length === 0) {
+      out.push({ r: 0, c: 0, dir: ACROSS, cross: 0, score: 0 });
+      return out;
+    }
+    var seen = new Set();
+    for (var i = 0; i < word.length; i++) {
+      var cells = g.byLetter.get(word[i]);
+      if (!cells) continue;
+      for (var j = 0; j < cells.length; j++) {
+        var rr = cells[j][0], cc = cells[j][1];
+        for (var d = 0; d < 2; d++) {
+          var dir = d === 0 ? ACROSS : DOWN;
+          var r = dir === ACROSS ? rr : rr - i;
+          var c = dir === ACROSS ? cc - i : cc;
+          var sig = r + '|' + c + '|' + dir;
+          if (seen.has(sig)) continue;
+          seen.add(sig);
+          var cross = canPlace(g, word, r, c, dir, requireCross);
+          if (cross > 0) {
+            out.push({ r: r, c: c, dir: dir, cross: cross, score: scorePos(g, word, r, c, dir, cross) });
+          }
+        }
+      }
+    }
+    return out;
+  }
+
+  function pickPlacement(list) {
+    if (list.length === 1) return list[0];
+    list.sort(function (a, b) { return b.score - a.score; });
+    var top = list.slice(0, Math.min(3, list.length));
+    var weights = top.map(function (p, i) { return 1 / (i + 1.4); });
+    var total = weights.reduce(function (s, x) { return s + x; }, 0);
+    var roll = Math.random() * total;
+    for (var i = 0; i < top.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) return top[i];
+    }
+    return top[0];
+  }
+
+  /* 한 번 시도: 온유 단어 먼저 → 보물창고로 채우기 */
+  function attempt(userEntries, bankEntries, target) {
+    var g = newGrid();
+    var used = new Set();
+    var userMiss = 0;
+
+    var users = userEntries.slice().sort(function (a, b) { return b.w.length - a.w.length; });
+    var retry = [];
+    users.forEach(function (e) {
+      if (used.has(e.w)) return;
+      var pls = findPlacements(g, e.w, g.words.length > 0);
+      if (!pls.length) { retry.push(e); return; }
+      var p = pickPlacement(pls);
+      placeWord(g, e, p.r, p.c, p.dir, p.cross, 'user');
+      used.add(e.w);
+    });
+    retry.forEach(function (e) {
+      if (used.has(e.w)) return;
+      var pls = findPlacements(g, e.w, g.words.length > 0);
+      if (!pls.length) { userMiss++; return; }
+      var p = pickPlacement(pls);
+      placeWord(g, e, p.r, p.c, p.dir, p.cross, 'user');
+      used.add(e.w);
+    });
+
+    var deck = shuffle(bankEntries.filter(function (e) {
+      return !used.has(e.w);
+    }), Math.random);
+
+    var miss = 0;
+    for (var i = 0; i < deck.length; i++) {
+      if (g.words.length >= target) break;
+      var e = deck[i];
+      if (used.has(e.w)) continue;
+      var pls = findPlacements(g, e.w, true);
+      if (!pls.length) {
+        miss++;
+        if (miss > 90) break;
+        continue;
+      }
+      miss = 0;
+      var p = pickPlacement(pls);
+      placeWord(g, e, p.r, p.c, p.dir, p.cross, 'bank');
+      used.add(e.w);
+    }
+
+    var area = (g.maxR - g.minR + 1) * (g.maxC - g.minC + 1);
+    var score = g.words.length * 1000 - area * 5 - userMiss * 5000;
+    return { grid: g, score: score, userMiss: userMiss, area: area };
+  }
+
+  /* 좌표를 0부터 시작하도록 옮기고 번호를 붙입니다. */
+  function finalize(g) {
+    var minR = g.minR, minC = g.minC;
+    var rows = g.maxR - minR + 1;
+    var cols = g.maxC - minC + 1;
+
+    var words = g.words.map(function (w, i) {
+      return {
+        id: i,
+        w: w.w,
+        h: w.h,
+        cat: w.cat,
+        source: w.source,
+        dir: w.dir,
+        r: w.r - minR,
+        c: w.c - minC,
+        cross: w.cross
+      };
+    });
+
+    // 칸 정보
+    var cellMap = new Map();
+    g.map.forEach(function (ch, k) {
+      var parts = k.split(',');
+      var r = Number(parts[0]) - minR;
+      var c = Number(parts[1]) - minC;
+      cellMap.set(key(r, c), { r: r, c: c, ch: ch, num: 0, words: [] });
+    });
+
+    // 각 단어의 칸 연결
+    words.forEach(function (w) {
+      var dr = w.dir === ACROSS ? 0 : 1;
+      var dc = w.dir === ACROSS ? 1 : 0;
+      w.cells = [];
+      for (var i = 0; i < w.w.length; i++) {
+        var rr = w.r + dr * i, cc = w.c + dc * i;
+        var cell = cellMap.get(key(rr, cc));
+        if (!cell) throw new Error('칸이 없습니다: ' + rr + ',' + cc);
+        cell.words.push(w.id);
+        w.cells.push([rr, cc]);
+      }
+    });
+
+    // 번호 매기기 (위→아래, 왼→오른쪽)
+    var next = 0;
+    var starts = new Map(); // "r,c" -> number
+    function occupied(r, c) { return cellMap.has(key(r, c)); }
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        var cell = cellMap.get(key(r, c));
+        if (!cell) continue;
+        var startsAcross = !occupied(r, c - 1) && occupied(r, c + 1);
+        var startsDown = !occupied(r - 1, c) && occupied(r + 1, c);
+        if (startsAcross || startsDown) {
+          next++;
+          cell.num = next;
+          starts.set(key(r, c), next);
+        }
+      }
+    }
+    words.forEach(function (w) {
+      w.num = starts.get(key(w.r, w.c)) || 0;
+    });
+
+    var cells = [];
+    cellMap.forEach(function (cell) { cells.push(cell); });
+
+    var across = words.filter(function (w) { return w.dir === ACROSS; })
+      .sort(function (a, b) { return a.num - b.num; });
+    var down = words.filter(function (w) { return w.dir === DOWN; })
+      .sort(function (a, b) { return a.num - b.num; });
+
+    return {
+      rows: rows, cols: cols,
+      cells: cells,
+      words: words,
+      across: across,
+      down: down,
+      stats: {
+        total: words.length,
+        user: words.filter(function (w) { return w.source === 'user'; }).length,
+        bank: words.filter(function (w) { return w.source === 'bank'; }).length
+      }
+    };
+  }
+
+  function generate(userWords, categories, target, seed) {
+    var rand = makeRand(seed);
+    var oldRandom = Math.random;
+    Math.random = rand; // 내부 스코어링도 같은 시드로
+    try {
+      var bank = (root.WORD_BANK || []).filter(function (e) {
+        return !categories || !categories.length || categories.indexOf(e.c) >= 0;
+      });
+      var seen = {};
+      var users = [];
+      (userWords || []).forEach(function (u) {
+        var w = (u.w || '').replace(/[^가-힣]/g, '');
+        if (w.length < 2 || w.length > 6) return;
+        if (seen[w]) return;
+        seen[w] = 1;
+        users.push({ w: w, h: u.h || '온유가 낸 비밀 단어!', c: 'user' });
+      });
+      var pool = bank.filter(function (e) { return !seen[e.w]; });
+
+      var want = Math.max(target || 15, users.length);
+      var best = null;
+      var tries = 16;
+      for (var t = 0; t < tries; t++) {
+        var res = attempt(users, shuffle(pool, rand), want);
+        if (!best || res.score > best.score) best = res;
+        if (best.userMiss === 0 && best.grid.words.length >= want) {
+          // 목표를 채웠고 온유 단어도 다 들어갔으면 두어 번 더 해 보고 마무리
+          if (t >= 5) break;
+        }
+      }
+      var puzzle = finalize(best.grid);
+      puzzle.meta = {
+        target: want,
+        rejectedUsers: users.length !== (userWords || []).length
+      };
+      return puzzle;
+    } finally {
+      Math.random = oldRandom;
+    }
+  }
+
+  /* 배치 규칙 자체 점검용 (테스트/디버그) */
+  function validate(puzzle) {
+    var problems = [];
+    var map = new Map();
+    puzzle.cells.forEach(function (c) { map.set(key(c.r, c.c), c.ch); });
+    puzzle.words.forEach(function (w) {
+      if (w.w.length < 2) problems.push('짧은 단어: ' + w.w);
+      var dr = w.dir === ACROSS ? 0 : 1, dc = w.dir === ACROSS ? 1 : 0;
+      if (map.has(key(w.r - dr, w.c - dc))) problems.push('앞칸이 참: ' + w.w);
+      if (map.has(key(w.r + dr * w.w.length, w.c + dc * w.w.length))) problems.push('뒷칸이 참: ' + w.w);
+      for (var i = 0; i < w.w.length; i++) {
+        if (map.get(key(w.r + dr * i, w.c + dc * i)) !== w.w[i]) {
+          problems.push('글자 불일치: ' + w.w + ' ' + i);
+        }
+      }
+    });
+    // 모든 단어가 교차로 이어져 있는지 (첫 단어 제외)
+    puzzle.words.forEach(function (w, i) {
+      if (i === 0) return;
+      if (w.cross < 1) problems.push('교차 없음: ' + w.w);
+    });
+    // 같은 단어 중복
+    var seen = {};
+    puzzle.words.forEach(function (w) {
+      if (seen[w.w]) problems.push('중복 단어: ' + w.w);
+      seen[w.w] = 1;
+    });
+    return problems;
+  }
+
+  root.PuzzleGen = { generate: generate, validate: validate, ACROSS: ACROSS, DOWN: DOWN };
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = root.PuzzleGen;
+  }
+})(typeof window !== 'undefined' ? window : globalThis);

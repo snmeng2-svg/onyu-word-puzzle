@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7c5cff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="온유 낱말퍼즐">
+<meta name="description" content="온유가 낸 단어와 보물창고 단어로 바로 풀 수 있는 교차 낱말퍼즐을 만들어 주는 앱">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="style.css">
+<title>온유의 낱말퍼즐 제작기</title>
+</head>
+<body>
+<div class="app">
+
+  <header class="app-head">
+    <h1><span class="logo">🧩</span> 온유의 낱말퍼즐 제작기</h1>
+    <p class="sub">단어를 넣고 <b>퍼즐 만들기</b>를 누르면, 화면에서 바로 풀 수 있어요!</p>
+  </header>
+
+  <details id="setupBox" class="card setup" open>
+    <summary>
+      <span class="sum-title">🛠️ 퍼즐 만들기</span>
+      <span class="sum-hint">단어·주제 고르기</span>
+    </summary>
+
+    <div class="setup-body">
+      <h2><span class="step">1</span> 내가 낼 단어 <span class="count" id="myCount">0개</span></h2>
+      <div class="add-row">
+        <input id="wordInput" class="text-input" type="text" maxlength="6" autocomplete="off"
+               autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="next"
+               placeholder="단어 (2~6글자)">
+        <input id="hintInput" class="text-input hint-input" type="text" maxlength="40" autocomplete="off"
+               autocorrect="off" spellcheck="false" enterkeyhint="done"
+               placeholder="힌트 (안 써도 OK)">
+        <button id="addWordBtn" class="btn small" type="button">추가</button>
+      </div>
+      <div id="myWords" class="chips empty">아직 없어요. 주제만 골라도 퍼즐이 만들어져요!</div>
+
+      <h2><span class="step">2</span> 주제 고르기</h2>
+      <div id="catRow" class="chips cats"></div>
+
+      <h2><span class="step">3</span> 크기</h2>
+      <div id="sizeRow" class="chips sizes"></div>
+
+      <button id="makeBtn" class="btn big" type="button">✨ 퍼즐 만들기</button>
+      <p id="setupMsg" class="msg" role="status"></p>
+    </div>
+  </details>
+
+  <section id="puzzleCard" class="card puzzle hidden">
+    <div class="summary" id="summary"></div>
+
+    <div id="progress" class="progress hidden">
+      <div class="progress-bar"><i id="progressFill"></i></div>
+      <span id="progressText">0 / 0 단어</span>
+    </div>
+
+    <div class="grid-wrap" id="gridWrap">
+      <div id="grid" class="grid" role="group" aria-label="낱말퍼즐 격자"></div>
+    </div>
+
+    <div class="clue-bar" id="clueBar">
+      <button class="arrow" id="prevWord" type="button" aria-label="앞 단어">◀</button>
+      <button class="clue-main" id="clueMain" type="button">
+        <span class="clue-dir" id="clueDir">가로</span>
+        <span class="clue-no" id="clueNo">1</span>
+        <span class="clue-text" id="clueText">—</span>
+        <span class="clue-len" id="clueLen"></span>
+      </button>
+      <button class="arrow" id="nextWord" type="button" aria-label="다음 단어">▶</button>
+    </div>
+
+    <div class="type-row">
+      <label class="type-label" for="typeField">이 단어를 써 보세요</label>
+      <div class="type-box">
+        <input id="typeField" class="type-field" type="text" autocomplete="off" autocorrect="off"
+               autocapitalize="off" spellcheck="false" enterkeyhint="next" inputmode="text"
+               placeholder="칸을 누르고 글자를 써요">
+        <button id="clearWord" class="btn ghost" type="button">지우기</button>
+      </div>
+    </div>
+
+    <div class="tools">
+      <button class="btn tool" data-act="hint" type="button">💡 힌트 1글자</button>
+      <button class="btn tool" data-act="check" type="button">✅ 채점하기</button>
+      <button class="btn tool" data-act="answer" type="button">👀 정답 보기</button>
+      <button class="btn tool" data-act="new" type="button">🔄 새 퍼즐</button>
+    </div>
+    <p id="feedback" class="feedback" role="status"></p>
+
+    <details id="clueList" class="clues" open>
+      <summary>열쇠(힌트) 모두 보기 <span id="clueCount"></span></summary>
+      <div class="clue-cols">
+        <div>
+          <h3>가로 ➡️</h3>
+          <ol id="clueAcross" class="clue-ol"></ol>
+        </div>
+        <div>
+          <h3>세로 ⬇️</h3>
+          <ol id="clueDown" class="clue-ol"></ol>
+        </div>
+      </div>
+    </details>
+
+    <details id="printBox" class="print-box">
+      <summary>🖨️ 인쇄하거나 그림으로 저장하기</summary>
+      <div class="print-actions">
+        <button class="btn tool" data-act="img-blank" type="button">📷 문제지 PNG</button>
+        <button class="btn tool" data-act="img-answer" type="button">📷 정답지 PNG</button>
+        <button class="btn tool" data-act="print" type="button">🖨️ 인쇄 / PDF</button>
+      </div>
+      <p class="tiny">프린트는 하고 싶을 때만! 화면에서 바로 푸는 게 제일 재미있어요.</p>
+    </details>
+  </section>
+
+  <footer class="foot">
+    <p>온유가 좋아하는 단어 <b id="bankCount">0</b>개가 보물창고에 들어 있어요 🧸</p>
+    <p class="tiny">만든 퍼즐은 이 기기에 저장돼서, 다음에 열어도 이어서 풀 수 있어요.</p>
+  </footer>
+</div>
+
+<script src="words.js"></script>
+<script src="puzzle.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
